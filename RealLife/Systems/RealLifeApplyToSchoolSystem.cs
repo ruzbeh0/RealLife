@@ -131,6 +131,12 @@ namespace RealLife.Systems
             return enteringProbability;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool IsElementarySchoolAge(CitizenAge age, int ageInDays, int childSchoolStartAge)
+        {
+            return age == CitizenAge.Child && ageInDays >= childSchoolStartAge;
+        }
+
         protected override void OnCreateForCompiler()
         {
             base.OnCreateForCompiler();
@@ -214,7 +220,7 @@ namespace RealLife.Systems
                         if (failedEducationCount == 0 && age > CitizenAge.Teen && level == SchoolLevel.HighSchool)
                             level = SchoolLevel.College;
 
-                        bool flag = age == CitizenAge.Child && age_in_days >= child_school_start_age || age == CitizenAge.Teen && level < SchoolLevel.College || age == CitizenAge.Adult && level > SchoolLevel.HighSchool;
+                        bool flag = RealLifeApplyToSchoolSystem.IsElementarySchoolAge(age, age_in_days, child_school_start_age) || age == CitizenAge.Teen && level < SchoolLevel.College || age == CitizenAge.Adult && level > SchoolLevel.HighSchool;
                         
                         Entity household = this.m_HouseholdMembers[nativeArray1[index]].m_Household;
 

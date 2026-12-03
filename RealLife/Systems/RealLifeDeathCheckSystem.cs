@@ -29,7 +29,7 @@ namespace RealLife.Systems
 {
     public partial class RealLifeDeathCheckSystem : GameSystemBase
     {
-        public static readonly int kUpdatesPerDay = 1;
+        public static readonly int kUpdatesPerDay = 16;
         private SimulationSystem m_SimulationSystem;
         private IconCommandSystem m_IconCommandSystem;
         private CitySystem m_CitySystem;
@@ -41,6 +41,8 @@ namespace RealLife.Systems
         private EntityQuery m_TimeDataQuery;
         private TriggerSystem m_TriggerSystem;
         private AchievementTriggerSystem m_AchievementTriggerSystem;
+        private AreaVisitorEventSystem m_AreaVisitorEventSystem;
+        private LocationVisitorSystem m_LocationVisitorSystem;
         private RealLifeDeathCheckSystem.TypeHandle __TypeHandle;
 
         public override int GetUpdateInterval(SystemUpdatePhase phase)
@@ -59,6 +61,8 @@ namespace RealLife.Systems
             this.m_EndFrameBarrier = this.World.GetOrCreateSystemManaged<EndFrameBarrier>();
             this.m_TriggerSystem = this.World.GetOrCreateSystemManaged<TriggerSystem>();
             this.m_AchievementTriggerSystem = this.World.GetOrCreateSystemManaged<AchievementTriggerSystem>();
+            this.m_AreaVisitorEventSystem = this.World.GetOrCreateSystemManaged<AreaVisitorEventSystem>();
+            this.m_LocationVisitorSystem = this.World.GetOrCreateSystemManaged<LocationVisitorSystem>();
             this.m_DeathCheckQuery = this.GetEntityQuery(ComponentType.ReadOnly<Citizen>(), ComponentType.ReadOnly<UpdateFrame>(), ComponentType.Exclude<Deleted>(), ComponentType.Exclude<Temp>());
             this.m_HealthcareSettingsQuery = this.GetEntityQuery(ComponentType.ReadOnly<HealthcareParameterData>());
             this.m_TimeSettingsQuery = this.GetEntityQuery(ComponentType.ReadOnly<TimeSettingsData>());
@@ -75,6 +79,8 @@ namespace RealLife.Systems
             uint updateFrame = SimulationUtils.GetUpdateFrame(this.m_SimulationSystem.frameIndex, RealLifeDeathCheckSystem.kUpdatesPerDay, 16);
 
             JobHandle deps;
+            JobHandle visitorDeps;
+            JobHandle locationVisitorDeps;
 
             RealLifeDeathCheckSystem.DeathCheckJob jobData = new RealLifeDeathCheckSystem.DeathCheckJob()
             {
@@ -88,6 +94,7 @@ namespace RealLife.Systems
                 m_ResourceBuyerType = InternalCompilerInterface.GetComponentTypeHandle<ResourceBuyer>(ref this.__TypeHandle.__Game_Companies_ResourceBuyer_RO_ComponentTypeHandle, ref this.CheckedStateRef),
                 m_StudentType = InternalCompilerInterface.GetComponentTypeHandle<Game.Citizens.Student>(ref this.__TypeHandle.__Game_Citizens_Student_RO_ComponentTypeHandle, ref this.CheckedStateRef),
                 m_CurrentBuildings = InternalCompilerInterface.GetComponentLookup<CurrentBuilding>(ref this.__TypeHandle.__Game_Citizens_CurrentBuilding_RO_ComponentLookup, ref this.CheckedStateRef),
+                m_CurrentVisits = GetComponentLookup<CurrentVisit>(true),
                 m_HospitalData = InternalCompilerInterface.GetComponentLookup<Game.Buildings.Hospital>(ref this.__TypeHandle.__Game_Buildings_Hospital_RO_ComponentLookup, ref this.CheckedStateRef),
                 m_BuildingData = InternalCompilerInterface.GetComponentLookup<Building>(ref this.__TypeHandle.__Game_Buildings_Building_RO_ComponentLookup, ref this.CheckedStateRef),
                 m_CurrentTransport = InternalCompilerInterface.GetComponentLookup<CurrentTransport>(ref this.__TypeHandle.__Game_Citizens_CurrentTransport_RO_ComponentLookup, ref this.CheckedStateRef),
@@ -101,6 +108,8 @@ namespace RealLife.Systems
                 m_City = this.m_CitySystem.City,
                 m_TriggerBuffer = this.m_TriggerSystem.CreateActionBuffer().AsParallelWriter(),
                 m_StatisticsEventQueue = this.m_CityStatisticsSystem.GetStatisticsEventQueue(out deps).AsParallelWriter(),
+                m_AreaVisitorEventQueue = this.m_AreaVisitorEventSystem.GetEventWriter(out visitorDeps),
+                m_LocationVisitorLeftQueue = this.m_LocationVisitorSystem.GetEventWriter(out locationVisitorDeps),
                 m_IconCommandBuffer = this.m_IconCommandSystem.CreateCommandBuffer(),
                 m_CommandBuffer = this.m_EndFrameBarrier.CreateCommandBuffer().AsParallelWriter(),
                 m_PatientsRecoveredCounter = this.m_AchievementTriggerSystem.m_PatientsTreatedCounter.ToConcurrent(),
@@ -111,11 +120,14 @@ namespace RealLife.Systems
                 corpse_vanish = Mod.m_Setting.corpse_vanish,
                 day = TimeSystem.GetDay(this.m_SimulationSystem.frameIndex, this.m_TimeDataQuery.GetSingleton<Game.Common.TimeData>())
             };
-            this.Dependency = jobData.ScheduleParallel<RealLifeDeathCheckSystem.DeathCheckJob>(this.m_DeathCheckQuery, JobHandle.CombineDependencies(this.Dependency, deps));
+            this.Dependency = jobData.ScheduleParallel<RealLifeDeathCheckSystem.DeathCheckJob>(this.m_DeathCheckQuery,
+                JobHandle.CombineDependencies(this.Dependency, deps, JobHandle.CombineDependencies(visitorDeps, locationVisitorDeps)));
             this.m_IconCommandSystem.AddCommandBufferWriter(this.Dependency);
             this.m_EndFrameBarrier.AddJobHandleForProducer(this.Dependency);
             this.m_CityStatisticsSystem.AddWriter(this.Dependency);
             this.m_TriggerSystem.AddActionBufferWriter(this.Dependency);
+            this.m_AreaVisitorEventSystem.AddJobHandleForProducer(this.Dependency);
+            this.m_LocationVisitorSystem.AddJobHandleForProducer(this.Dependency);
         }
 
         public static void PerformAfterDeathActions(
@@ -183,6 +195,8 @@ namespace RealLife.Systems
             [ReadOnly]
             public ComponentLookup<CurrentBuilding> m_CurrentBuildings;
             [ReadOnly]
+            public ComponentLookup<CurrentVisit> m_CurrentVisits;
+            [ReadOnly]
             public ComponentLookup<Game.Buildings.Hospital> m_HospitalData;
             [ReadOnly]
             public ComponentLookup<Building> m_BuildingData;
@@ -206,6 +220,8 @@ namespace RealLife.Systems
             public Entity m_City;
             public NativeQueue<StatisticsEvent>.ParallelWriter m_StatisticsEventQueue;
             public NativeQueue<TriggerAction>.ParallelWriter m_TriggerBuffer;
+            public NativeQueue<AreaVisitorEvent>.ParallelWriter m_AreaVisitorEventQueue;
+            public NativeQueue<VisitorLeftEvent>.ParallelWriter m_LocationVisitorLeftQueue;
             public IconCommandBuffer m_IconCommandBuffer;
             public EntityCommandBuffer.ParallelWriter m_CommandBuffer;
             public NativeCounter.Concurrent m_PatientsRecoveredCounter;
@@ -271,13 +287,14 @@ namespace RealLife.Systems
                 {
                     this.m_CommandBuffer.RemoveComponent<ResourceBuyer>(chunkIndex, citizen);
                 }
-                if (isVanishCorpse)
-                {
-                    m_CommandBuffer.AddComponent(chunkIndex, citizen, default(Deleted));
-                }
-                if (!chunk.Has<Leisure>(ref this.m_LeisureType))
-                    return;
-                this.m_CommandBuffer.RemoveComponent<Leisure>(chunkIndex, citizen);
+                bool hasLeisure = chunk.Has<Leisure>(ref this.m_LeisureType);
+                Leisure leisure = hasLeisure ? chunk.GetNativeArray(ref this.m_LeisureType)[i] : default;
+                bool visiting = m_CurrentVisits.HasComponent(citizen) && m_CurrentVisits.IsComponentEnabled(citizen);
+                if (m_CurrentBuildings.TryGetComponent(citizen, out var currentBuilding))
+                    RealLifeDeathVisitCleanup.NotifyLocationDeparture(citizen, currentBuilding.m_CurrentBuilding,
+                        visiting, m_LocationVisitorLeftQueue);
+                RealLifeDeathVisitCleanup.CompleteDeath(citizen, chunkIndex, isVanishCorpse,
+                    hasLeisure, leisure, this.m_CommandBuffer, this.m_AreaVisitorEventQueue);
             }
 
             public void Execute(
@@ -313,20 +330,8 @@ namespace RealLife.Systems
                     {
                         //Citizen can die based on average life expectancy
                         int age = day - citizen.m_BirthDay;
-                        int lifeExpectancy = female_life_expectancy;
-                        if((citizen.m_State & CitizenFlags.Male) != CitizenFlags.None)
-                        {
-                            lifeExpectancy = male_life_expectancy;
-                        }
-                        double extraYears = GaussianRandom.NextGaussianDouble(random);
-                        if(extraYears < 0)
-                        {
-                            extraYears *= 10;
-                        } else
-                        {
-                            extraYears *= 20;
-                        }
-                        lifeExpectancy +=  (int)extraYears;
+                        int lifeExpectancy = RealLifeLifespan.SampleDeathAge(citizen, random,
+                            male_life_expectancy, female_life_expectancy);
 
                         //Checking death with a probability of 1/kUpdatesPerDay*16
                         int check = random.NextInt(kUpdatesPerDay*16);

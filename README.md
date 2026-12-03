@@ -39,8 +39,8 @@ Real Life lets you control how fast citizens progress through life and education
 ## Mod metadata
 
 - **Mod ID:** 86868
-- **Version:** 1.0.8
-- **Game version target:** 1.6.*
+- **Version:** 1.1.0
+- **Game version target:** 1.7.*
 - **Forum:** [Real Life mod thread](https://forum.paradoxplaza.com/forum/threads/real-life-mod.1698231/)
 - **GitHub:** [github.com/ruzbeh0/RealLife](https://github.com/ruzbeh0/RealLife)
 - **Discord:** [Channel link](https://discord.com/channels/1024242828114673724/1270106414337097868)

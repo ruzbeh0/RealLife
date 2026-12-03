@@ -58,11 +58,16 @@ This section has a few options to adjust the game birth and relationship paramet
 	<!--Link to the forum post where the mod can be discussed-->
 	<ForumLink Value="https://forum.paradoxplaza.com/forum/threads/real-life-mod.1698231/" />
 	<!--Version of the mod-->
-	<ModVersion Value="1.0.3" />
+	<ModVersion Value="1.1.0" />
 	<!--Recommended version of the base game to use the mod-->
-	<GameVersion Value="1.4.*" />
+	<GameVersion Value="1.7.*" />
 	<ChangeLog>
-* Updated for game version 1.4.2
+* Updated compatibility with game version 1.7.0f0, including separate leisure counter/quality initialization and initially disabled visitor states for new citizens.
+* Validated arrival ages against RealLife's custom lifespan distribution while retaining its stochastic death model and male/female lifespan settings.
+* Handled overlapping age limits, negative adult-age candidates and retirement ages above life expectancy during arrival generation.
+* Deaths now release leisure and location visitor records correctly, including Social Trips visits whose leisure component has already been removed.
+* Delayed park-visitor corpse disappearance until departure cleanup is processed and preserved pending cleanup across save/load.
+* Registered the missing producer dependency for citizen birth-trigger events.
 	</ChangeLog>
 	<!--External link. supported types are discord, github, youtube, twitch, x, paypal, patreon-->
 	<ExternalLink Type="github" Url="https://github.com/ruzbeh0/RealLife" />

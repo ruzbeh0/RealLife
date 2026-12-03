@@ -60,6 +60,7 @@ namespace RealLife
             updateSystem.UpdateAt<RealLifeGraduationSystem>(SystemUpdatePhase.GameSimulation);
             updateSystem.UpdateAt<RealLifeFindSchoolSystem>(SystemUpdatePhase.GameSimulation);
             updateSystem.UpdateAt<RealLifeDeathCheckSystem>(SystemUpdatePhase.GameSimulation); 
+            updateSystem.UpdateAfter<RealLifeCorpseVanishSystem, AreaVisitorEventSystem>(SystemUpdatePhase.GameSimulation);
             updateSystem.UpdateAt<RealLifeSchoolAISystem>(SystemUpdatePhase.GameSimulation);
             updateSystem.UpdateAt<RealLife.Systems.RealLifeBirthSystem>(SystemUpdatePhase.GameSimulation);
             updateSystem.UpdateAfter<CheckBuildingsSystem>(SystemUpdatePhase.GameSimulation);

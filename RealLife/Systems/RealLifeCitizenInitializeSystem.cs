@@ -1,4 +1,4 @@
-﻿
+
 using Game;
 using Game.Common;
 using Game.Prefabs;
@@ -74,6 +74,8 @@ namespace RealLife.Systems
                 m_PropertySeekers = InternalCompilerInterface.GetComponentLookup<PropertySeeker>(ref this.__TypeHandle.__Game_Agents_PropertySeeker_RW_ComponentLookup, ref this.CheckedStateRef),
                 m_MailSenders = InternalCompilerInterface.GetComponentLookup<MailSender>(ref this.__TypeHandle.__Game_Citizens_MailSender_RW_ComponentLookup, ref this.CheckedStateRef),
                 m_CrimeVictims = InternalCompilerInterface.GetComponentLookup<CrimeVictim>(ref this.__TypeHandle.__Game_Citizens_CrimeVictim_RW_ComponentLookup, ref this.CheckedStateRef),
+                m_AreaVisitors = GetComponentLookup<AreaVisitor>(),
+                m_CurrentVisits = GetComponentLookup<CurrentVisit>(),
                 m_DemandParameters = this.m_DemandParameterQuery.GetSingleton<DemandParameterData>(),
                 m_TimeSettings = this.m_TimeSettingQuery.GetSingleton<TimeSettingsData>(),
                 m_SimulationFrame = this.m_SimulationSystem.frameIndex,
@@ -92,6 +94,7 @@ namespace RealLife.Systems
             };
             this.Dependency = jobData.Schedule<RealLifeCitizenInitializeSystem.InitializeCitizenJob>(this.m_NewCitizenQuery, JobHandle.CombineDependencies(this.Dependency, outJobHandle));
             this.m_EndFrameBarrier.AddJobHandleForProducer(this.Dependency);
+            this.m_TriggerSystem.AddActionBufferWriter(this.Dependency);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -131,6 +134,8 @@ namespace RealLife.Systems
             public ComponentLookup<CitizenData> m_CitizenDatas;
             public BufferLookup<HouseholdCitizen> m_HouseholdCitizens;
             public ComponentLookup<CrimeVictim> m_CrimeVictims;
+            public ComponentLookup<AreaVisitor> m_AreaVisitors;
+            public ComponentLookup<CurrentVisit> m_CurrentVisits;
             public ComponentLookup<Citizen> m_Citizens;
             public NativeQueue<TriggerAction>.ParallelWriter m_TriggerBuffer;
             [ReadOnly]
@@ -175,14 +180,15 @@ namespace RealLife.Systems
                     this.m_CrimeVictims.SetComponentEnabled(entity1, false);
                     this.m_CarKeepers.SetComponentEnabled(entity1, false);
                     this.m_HasJobSeekers.SetComponentEnabled(entity1, false);
+                    this.m_AreaVisitors.SetComponentEnabled(entity1, false);
+                    this.m_CurrentVisits.SetComponentEnabled(entity1, false);
                     Citizen citizen1 = this.m_Citizens[entity1];
                     Entity household = nativeArray2[index1].m_Household;
                     bool flag1 = (citizen1.m_State & CitizenFlags.Commuter) != 0;
                     bool flag2 = (citizen1.m_State & CitizenFlags.Tourist) != 0;
-                    citizen1.m_PseudoRandom = (ushort)(random.NextUInt() % 65536U);
                     citizen1.m_Health = (byte)(40 + random.NextInt(20));
                     citizen1.m_WellBeing = (byte)(40 + random.NextInt(20));
-                    citizen1.m_LeisureCounter = !flag2 ? (byte)(random.NextInt(92) + 128 /*0x80*/) : (byte)random.NextInt(128 /*0x80*/);
+                    RealLifeLeisure.Initialize(ref citizen1, ref random, flag2);
                     if (random.NextBool())
                         citizen1.m_State |= CitizenFlags.Male;
                     Entity prefabFromCitizen = CitizenUtils.GetCitizenPrefabFromCitizen(this.m_CitizenPrefabs, citizen1, this.m_CitizenDatas, random);
@@ -196,11 +202,14 @@ namespace RealLife.Systems
                     {
                         m_Citizen = entity1
                     });
-                    int num2 = 0;
-                    int2 int2 = int2.zero;
-                    if (citizen1.m_BirthDay == (short)0)
+                    short birthGroup = citizen1.m_BirthDay;
+                    int num2 = RealLifeArrival.Roll(ref random, ref citizen1, birthGroup,
+                        child_age_limit, teen_age_limit, men_age_limit, women_age_limit,
+                        male_life_expectancy, female_life_expectancy, elementary_grad_prob,
+                        m_DemandParameters.m_TeenSpawnPercentage, m_FreeWorkplaces, out int2 int2);
+                    if (birthGroup == 0)
                     {
-                        citizen1.SetAge(CitizenAge.Child);
+
                         Entity primaryTarget = Entity.Null;
                         Entity entity2 = Entity.Null;
                         for (int index2 = 0; index2 < householdCitizen.Length; ++index2)
@@ -227,118 +236,6 @@ namespace RealLife.Systems
                             }
                         }
                     }
-                    else if (citizen1.m_BirthDay == (short)2)
-                    {
-                        int childAgeLimit = child_age_limit;
-                        int teenAgeLimit = teen_age_limit;
-
-                        double num3 = (double)citizen1.GetPseudoRandom(CitizenPseudoRandom.StudyWillingness).NextFloat();
-                        if ((double)random.NextFloat(1f) > (double)this.m_DemandParameters.m_TeenSpawnPercentage)
-                        {
-                            citizen1.SetAge(CitizenAge.Child);
-                            citizen1.SetEducationLevel(0);
-
-                            // Child age must be between zero and child age limit
-                            num2 = random.NextInt(childAgeLimit);
-                        }
-                        else
-                        {
-                            citizen1.SetAge(CitizenAge.Teen);
-                            int eduLevel = 0;
-                            if (random.NextInt(100) < elementary_grad_prob)
-                            {
-                                eduLevel = 1;
-                            }
-                            int2 = new int2(eduLevel, eduLevel);
-
-                            // Teen age must be between child age limit and teen age limit
-                            num2 = childAgeLimit + random.NextInt(teenAgeLimit - childAgeLimit);
-                        }
-                    }
-                    else
-                    {
-                        // Adult age must be between teen age limit and adult retirement age
-                        int adultAgeLimitInDays = women_age_limit;
-                        if ((citizen1.m_State & CitizenFlags.Male) != CitizenFlags.None)
-                        {
-                            adultAgeLimitInDays = men_age_limit;
-                        }
-                        //Elder age must be between adult retirement and life expectancy
-                        int life_expectancy = female_life_expectancy;
-                        if ((citizen1.m_State & CitizenFlags.Male) != CitizenFlags.None)
-                        {
-                            life_expectancy = male_life_expectancy;
-                        }
-                        int teentAgeLimitInDays = teen_age_limit;
-
-                        if (citizen1.m_BirthDay == (short)3 && random.NextInt(100) < 40)
-                        {
-                            num2 = adultAgeLimitInDays + random.NextInt(life_expectancy - adultAgeLimitInDays);
-                            citizen1.SetAge(CitizenAge.Elderly);
-                            int2 = new int2(0, 4);
-                        } else
-                        {
-                            // Adult age will have a higher probability for being younger
-                            double ageVariation = GaussianRandom.NextGaussianDouble(random) / 2.5f;
-
-                            int median_point = (adultAgeLimitInDays - teentAgeLimitInDays) / 4;
-
-                            if(citizen1.m_BirthDay == (short)3)
-                            {
-                                // Older adutls will have a higher probability for being older
-                                median_point = (adultAgeLimitInDays - teentAgeLimitInDays) / 2;
-                            }
-
-                            int age_offset;
-
-                            if (ageVariation > 0)
-                            {
-                                age_offset = (int)((adultAgeLimitInDays - median_point - teentAgeLimitInDays) * ageVariation);
-                            }
-                            else
-                            {
-                                age_offset = (int)((median_point) * ageVariation);
-                            }
-
-                            num2 = teentAgeLimitInDays + median_point + age_offset;
-                            if (num2 > adultAgeLimitInDays)
-                            {
-                                num2 = adultAgeLimitInDays;
-                            }
-                            //Mod.log.Info($"Adult Immigrant age: {num2}, ageVar:{ageVariation}, ageOff:{age_offset}, medpoint:{median_point}");
-                            citizen1.SetAge(CitizenAge.Adult);
-
-                            // Education will be based on what is required on free workplaces
-                            int totalWorkPlaces = m_FreeWorkplaces[0] + m_FreeWorkplaces[1] + m_FreeWorkplaces[2] + m_FreeWorkplaces[3] + m_FreeWorkplaces[4];
-                            //Mod.log.Info($"Total free workplaces: {totalWorkPlaces},  m_FreeWorkplaces[0]:{m_FreeWorkplaces[0]}, m_FreeWorkplaces1]:{m_FreeWorkplaces[1]}, m_FreeWorkplaces[2]:{m_FreeWorkplaces[2]}, m_FreeWorkplaces[3]:{m_FreeWorkplaces[3]},m_FreeWorkplaces[4]:{m_FreeWorkplaces[4]}");
-
-                            int eduLevel = 0;
-                            if (totalWorkPlaces == 0)
-                            {
-                                eduLevel = (random.NextInt(5) + 1) / 2;
-                            }
-                            else
-                            {
-
-                                //Same logic as pop rebalance mod by Infixo
-                                int roll = random.NextInt(totalWorkPlaces);
-                                for (int c = 4; c >= 0; c--)
-                                {
-                                    totalWorkPlaces -= m_FreeWorkplaces[c];
-                                    if (roll >= totalWorkPlaces)
-                                    {
-                                        eduLevel = c;
-                                        break;
-                                    }
-                                }
-                            }
-                            int2.x = eduLevel;
-                            int2.y = eduLevel;
-                        }
-
-                            
-                    }
-
                     citizen1.SetEducationLevel(random.NextInt(int2.x, int2.y));
 
                     bool flag3 = (citizen1.m_State & (CitizenFlags.AgeBit1 | CitizenFlags.AgeBit2)) != 0;

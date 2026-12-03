@@ -595,6 +595,7 @@ namespace RealLife.Systems
                 NativeArray<Worker> nativeArray4 = chunk.GetNativeArray<Worker>(ref this.m_WorkerHandle);
                 DynamicBuffer<ServiceFee> dynamicBuffer = this.m_ServiceFeeFromEntity[this.m_City];
                 DynamicBuffer<CityModifier> cityModifiers = this.m_CityModifierFromEntity[this.m_City];
+                int day = TimeSystem.GetDay(this.m_SimulationFrame, this.m_TimeData);
                 float f1 = 0.0f;
                 float f2 = 0.0f;
                 float f3 = 0.0f;
@@ -631,11 +632,10 @@ namespace RealLife.Systems
                         {
                             Citizen citizen = nativeArray2[index];
                             CitizenAge age = citizen.GetAge();
-                            int day = TimeSystem.GetDay(this.m_SimulationFrame, this.m_TimeData);
-                            int age_in_days = day - (int)citizen.m_BirthDay;
+                            int childAge = day - (int)citizen.m_BirthDay;
                             float willingness = citizen.GetPseudoRandom(CitizenPseudoRandom.StudyWillingness).NextFloat();
                             
-                            if (age == CitizenAge.Child && age_in_days > child_school_start_age)
+                            if (RealLifeApplyToSchoolSystem.IsElementarySchoolAge(age, childAge, child_school_start_age))
                                 ++f1;
                             else if (citizen.GetEducationLevel() == 1 && age <= CitizenAge.Adult)
                             {

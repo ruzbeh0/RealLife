@@ -53,6 +53,9 @@ namespace RealLife.Systems
             if (mode == GameMode.Game && purpose == Colossal.Serialization.Entities.Purpose.LoadGame)
             {
                 CheckBuildings();
+                // This callback bypasses normal OnUpdate dependency publication.
+                // Later load hooks may change the archetypes borrowed by this job.
+                Dependency.Complete();
             }
         }
 

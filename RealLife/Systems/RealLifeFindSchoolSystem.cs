@@ -35,6 +35,7 @@ namespace RealLife.Systems
         private EntityQuery m_ResultsQuery;
         private TriggerSystem m_TriggerSystem;
         private RealLifeFindSchoolSystem.TypeHandle __TypeHandle;
+        private EntityQuery m_TripPriorityParametersQuery;
         private EntityQuery __query_17488131_0;
         private EntityQuery __query_17488131_1;
 
@@ -54,6 +55,8 @@ namespace RealLife.Systems
             this.RequireAnyForUpdate(this.m_SchoolSeekerQuery, this.m_ResultsQuery);
             this.RequireForUpdate<EconomyParameterData>();
             this.RequireForUpdate<TimeData>();
+            this.m_TripPriorityParametersQuery = this.GetEntityQuery(ComponentType.ReadOnly<TripPriorityParametersData>());
+            this.RequireForUpdate(this.m_TripPriorityParametersQuery);
         }
 
         [UnityEngine.Scripting.Preserve]
@@ -73,8 +76,10 @@ namespace RealLife.Systems
                     m_Households = InternalCompilerInterface.GetComponentLookup<Household>(ref this.__TypeHandle.__Game_Citizens_Household_RO_ComponentLookup, ref this.CheckedStateRef),
                     m_HouseholdCitizens = InternalCompilerInterface.GetBufferLookup<HouseholdCitizen>(ref this.__TypeHandle.__Game_Citizens_HouseholdCitizen_RO_BufferLookup, ref this.CheckedStateRef),
                     m_OwnedVehicles = InternalCompilerInterface.GetBufferLookup<OwnedVehicle>(ref this.__TypeHandle.__Game_Vehicles_OwnedVehicle_RO_BufferLookup, ref this.CheckedStateRef),
+                    m_PersonalCars = InternalCompilerInterface.GetComponentLookup<Game.Vehicles.PersonalCar>(ref this.__TypeHandle.__Game_Vehicles_PersonalCar_RO_ComponentLookup, ref this.CheckedStateRef),
                     m_PathfindQueue = this.m_PathfindSetupSystem.GetQueue((object)this, 64).AsParallelWriter(),
                     m_CommandBuffer = this.m_EndFrameBarrier.CreateCommandBuffer().AsParallelWriter(),
+                    m_TripPriorityParameters = this.m_TripPriorityParametersQuery.GetSingleton<TripPriorityParametersData>(),
                     college_in_univ_prob = Mod.m_Setting.college_edu_in_univ
                 };
                 this.Dependency = jobData.ScheduleParallel<RealLifeFindSchoolSystem.FindSchoolJob>(this.m_SchoolSeekerQuery, this.Dependency);
@@ -172,8 +177,12 @@ namespace RealLife.Systems
             public BufferLookup<HouseholdCitizen> m_HouseholdCitizens;
             [ReadOnly]
             public BufferLookup<OwnedVehicle> m_OwnedVehicles;
+            [ReadOnly]
+            public ComponentLookup<Game.Vehicles.PersonalCar> m_PersonalCars;
             public NativeQueue<SetupQueueItem>.ParallelWriter m_PathfindQueue;
             public EntityCommandBuffer.ParallelWriter m_CommandBuffer;
+            [ReadOnly]
+            public TripPriorityParametersData m_TripPriorityParameters;
             public RandomSeed m_RandomSeed;
             public int college_in_univ_prob;
 
@@ -214,13 +223,16 @@ namespace RealLife.Systems
                             });
                             Household household2 = this.m_Households[household1];
                             DynamicBuffer<HouseholdCitizen> householdCitizen = this.m_HouseholdCitizens[household1];
+                            PathMethod pathMethod = PathMethod.Pedestrian | PathMethod.PublicTransportDay;
+                            if (CitizenUtils.HouseholdHasCar(household1, this.m_OwnedVehicles, this.m_PersonalCars))
+                                pathMethod |= PathMethod.Road | PathMethod.MediumRoad;
                             PathfindParameters parameters = new PathfindParameters()
                             {
                                 m_MaxSpeed = (float2)111.111115f,
                                 m_WalkSpeed = (float2)1.66666675f,
                                 m_Weights = CitizenUtils.GetPathfindWeights(citizen, household2, householdCitizen.Length),
-                                m_Methods = PathMethod.Pedestrian | PathMethod.PublicTransportDay,
-                                m_MaxCost = CitizenBehaviorSystem.kMaxPathfindCost,
+                                m_Methods = pathMethod,
+                                m_MaxCost = this.m_TripPriorityParameters.GetMaxCost(this.m_TripPriorityParameters.m_PriorityGoingToSchool) * 1.1f,
                                 m_PathfindFlags = PathfindFlags.Simplified | PathfindFlags.IgnorePath
                             };
                             SetupQueueTarget setupQueueTarget = new SetupQueueTarget();
@@ -427,6 +439,8 @@ namespace RealLife.Systems
             [ReadOnly]
             public BufferLookup<OwnedVehicle> __Game_Vehicles_OwnedVehicle_RO_BufferLookup;
             [ReadOnly]
+            public ComponentLookup<Game.Vehicles.PersonalCar> __Game_Vehicles_PersonalCar_RO_ComponentLookup;
+            [ReadOnly]
             public ComponentTypeHandle<PathInformation> __Game_Pathfind_PathInformation_RO_ComponentTypeHandle;
             public ComponentLookup<Citizen> __Game_Citizens_Citizen_RW_ComponentLookup;
             [ReadOnly]
@@ -463,6 +477,7 @@ namespace RealLife.Systems
                 this.__Game_Citizens_Household_RO_ComponentLookup = state.GetComponentLookup<Household>(true);
                 this.__Game_Citizens_HouseholdCitizen_RO_BufferLookup = state.GetBufferLookup<HouseholdCitizen>(true);
                 this.__Game_Vehicles_OwnedVehicle_RO_BufferLookup = state.GetBufferLookup<OwnedVehicle>(true);
+                this.__Game_Vehicles_PersonalCar_RO_ComponentLookup = state.GetComponentLookup<Game.Vehicles.PersonalCar>(true);
                 this.__Game_Pathfind_PathInformation_RO_ComponentTypeHandle = state.GetComponentTypeHandle<PathInformation>(true);
                 this.__Game_Citizens_Citizen_RW_ComponentLookup = state.GetComponentLookup<Citizen>();
                 this.__Game_Prefabs_PrefabRef_RO_ComponentLookup = state.GetComponentLookup<PrefabRef>(true);
