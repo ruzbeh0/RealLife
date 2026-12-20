@@ -58,7 +58,8 @@ namespace RealLife
             //updateSystem.UpdateAfter<CitizenCheckSystem>(SystemUpdatePhase.GameSimulation);
             updateSystem.UpdateAt<RealLifeApplyToSchoolSystem>(SystemUpdatePhase.GameSimulation);
             updateSystem.UpdateAt<RealLifeGraduationSystem>(SystemUpdatePhase.GameSimulation);
-            updateSystem.UpdateAt<RealLifeFindSchoolSystem>(SystemUpdatePhase.GameSimulation);
+            // Keeps the vanilla update offset. UpdateAt would take a new automatic one and move the other interval-16 systems.
+            updateSystem.UpdateAfter<RealLifeFindSchoolSystem, Game.Simulation.FindSchoolSystem>(SystemUpdatePhase.GameSimulation);
             updateSystem.UpdateAt<RealLifeDeathCheckSystem>(SystemUpdatePhase.GameSimulation); 
             updateSystem.UpdateAfter<RealLifeCorpseVanishSystem, AreaVisitorEventSystem>(SystemUpdatePhase.GameSimulation);
             updateSystem.UpdateAt<RealLifeSchoolAISystem>(SystemUpdatePhase.GameSimulation);
